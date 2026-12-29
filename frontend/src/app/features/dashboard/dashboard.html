@@ -1,0 +1,741 @@
+<div class="dashboard-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">FP</div>
+      <div>
+        <p class="eyebrow">Central de relacionamento</p>
+        <h1>FlowPay Monitor</h1>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="connection" [class]="'connection ' + connectionState()">
+        <span class="connection-dot" aria-hidden="true"></span>
+        @switch (connectionState()) {
+          @case ('connected') {
+            Tempo real conectado
+          }
+          @case ('reconnecting') {
+            Reconectando
+          }
+          @default {
+            Conectando
+          }
+        }
+      </div>
+      <button class="primary-button" type="button" (click)="openCreateDialog()">
+        Novo atendimento
+      </button>
+      <button class="secondary-button" type="button" (click)="refreshAll()">Atualizar dados</button>
+    </div>
+  </header>
+
+  <main>
+    @if (operationMessage(); as message) {
+      <div
+        class="operation-message"
+        [class.operation-error]="message.type === 'error'"
+        role="status"
+      >
+        <span>{{ message.text }}</span>
+        <button type="button" aria-label="Fechar mensagem" (click)="dismissOperationMessage()">
+          Fechar
+        </button>
+      </div>
+    }
+
+    @if (errorMessage()) {
+      <div class="alert" role="alert">
+        <span>{{ errorMessage() }}</span>
+        <button type="button" (click)="refreshAll()">Tentar novamente</button>
+      </div>
+    }
+
+    <section class="section-heading overview-heading">
+      <div>
+        <p class="eyebrow">Visão geral</p>
+        <h2>Operação neste momento</h2>
+      </div>
+      @if (summary(); as data) {
+        <div class="update-meta">
+          <span>{{ eventLabel(lastEvent()) }}</span>
+          <span>Atualizado em {{ data.generatedAt | date: 'dd/MM/yyyy HH:mm:ss' }}</span>
+        </div>
+      }
+    </section>
+
+    @if (summaryLoading() && !summary()) {
+      <div class="metric-grid" aria-label="Carregando indicadores">
+        @for (placeholder of [1, 2, 3, 4, 5, 6]; track placeholder) {
+          <div class="metric-card skeleton-card"></div>
+        }
+      </div>
+    } @else if (summary(); as data) {
+      <section class="metric-grid" aria-label="Indicadores gerais">
+        <article class="metric-card">
+          <span class="metric-label">Total de atendimentos</span>
+          <strong>{{ data.totalAttendances }}</strong>
+          <small>Desde o início da operação</small>
+        </article>
+        <article class="metric-card metric-waiting">
+          <span class="metric-label">Na fila</span>
+          <strong>{{ data.waiting }}</strong>
+          <small>Aguardando uma vaga</small>
+        </article>
+        <article class="metric-card metric-progress">
+          <span class="metric-label">Em atendimento</span>
+          <strong>{{ data.inProgress }}</strong>
+          <small>Distribuídos aos atendentes</small>
+        </article>
+        <article class="metric-card metric-completed">
+          <span class="metric-label">Concluídos</span>
+          <strong>{{ data.completed }}</strong>
+          <small>{{ data.cancelled }} cancelado(s)</small>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Ocupação geral</span>
+          <strong>{{ data.occupancyRate.toFixed(1) }}%</strong>
+          <small>{{ data.inProgress }} de {{ data.totalCapacity }} posições</small>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Tempo médio de espera</span>
+          <strong>{{ formatDuration(data.averageWaitingTimeSeconds) }}</strong>
+          <small>Atendimento médio: {{ formatDuration(data.averageHandlingTimeSeconds) }}</small>
+        </article>
+      </section>
+    }
+
+    @if (summary(); as data) {
+      <section class="dashboard-grid">
+        <div class="panel teams-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Times</p>
+              <h2>Capacidade por área</h2>
+            </div>
+            <span>{{ data.activeAgents }} atendentes ativos</span>
+          </div>
+
+          <div class="team-list">
+            @for (team of data.teams; track team.code) {
+              <article class="team-card">
+                <div class="team-card-header">
+                  <div>
+                    <h3>{{ team.name }}</h3>
+                    <p>{{ team.activeAgents }} atendente(s), capacidade {{ team.capacity }}</p>
+                  </div>
+                  <strong [class.capacity-alert-label]="teamHasCapacityAlert(team)">
+                    {{ teamOccupancyLabel(team) }}
+                  </strong>
+                </div>
+                <div class="progress-track" aria-label="Taxa de ocupação do time">
+                  <span
+                    [class]="teamOccupancyClass(team)"
+                    [style.width.%]="teamOccupancyWidth(team)"
+                  ></span>
+                </div>
+                @if (teamHasCapacityAlert(team)) {
+                  <p class="team-capacity-alert">
+                    Há atendimento em andamento, mas nenhum atendente ativo neste time.
+                  </p>
+                }
+                <div class="team-stats">
+                  <span
+                    ><b>{{ team.inProgress }}</b> em atendimento</span
+                  >
+                  <span
+                    ><b>{{ team.waiting }}</b> na fila</span
+                  >
+                  <span
+                    ><b>{{ formatDuration(team.averageWaitingTimeSeconds) }}</b> espera média</span
+                  >
+                </div>
+              </article>
+            }
+          </div>
+        </div>
+
+        <div class="panel agents-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Atendentes</p>
+              <h2>Carga individual</h2>
+            </div>
+            <div class="panel-heading-actions">
+              <span>Máximo de 3 simultâneos</span>
+              <button class="panel-action-button" type="button" (click)="openAgentsDialog()">
+                Gerenciar
+              </button>
+            </div>
+          </div>
+
+          <div class="agent-list">
+            @for (agent of data.agents; track agent.id) {
+              <article class="agent-row" [class.agent-inactive]="!agent.active">
+                <div class="avatar" aria-hidden="true">
+                  {{ agent.name.charAt(0).toUpperCase() }}
+                </div>
+                <div class="agent-info">
+                  <div class="agent-title">
+                    <strong>{{ agent.name }}</strong>
+                    <span class="status-dot" [class.inactive]="!agent.active"></span>
+                  </div>
+                  <small>{{ teamLabel(agent.teamCode) }}</small>
+                </div>
+                <div class="agent-load">
+                  @if (agent.active) {
+                    <strong>{{ agent.activeAttendances }}/{{ agent.capacity }}</strong>
+                    <small>ocupados</small>
+                  } @else {
+                    <strong>{{ agent.activeAttendances }}</strong>
+                    <small>em andamento · inativo</small>
+                  }
+                </div>
+              </article>
+            } @empty {
+              <div class="empty-state compact">Nenhum atendente cadastrado.</div>
+            }
+          </div>
+        </div>
+      </section>
+    }
+
+    <section class="panel attendance-panel">
+      <div class="panel-heading attendance-heading">
+        <div>
+          <p class="eyebrow">Atendimentos</p>
+          <h2>Fila e histórico recente</h2>
+        </div>
+        <div class="attendance-heading-actions">
+          @if (attendances(); as pageData) {
+            <span>{{ pageData.totalElements }} registro(s)</span>
+          }
+          <button class="compact-primary-button" type="button" (click)="openCreateDialog()">
+            Novo atendimento
+          </button>
+        </div>
+      </div>
+
+      <div class="filters" aria-label="Filtros de atendimentos">
+        <label>
+          <span>Status</span>
+          <select [value]="statusFilter()" (change)="setStatusFilter($event)">
+            <option value="">Todos</option>
+            @for (option of statusOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+
+        <label>
+          <span>Time</span>
+          <select [value]="teamFilter()" (change)="setTeamFilter($event)">
+            <option value="">Todos</option>
+            @for (option of teamOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+
+        <label>
+          <span>Assunto</span>
+          <select [value]="subjectFilter()" (change)="setSubjectFilter($event)">
+            <option value="">Todos</option>
+            @for (option of subjectOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="page-size-filter">
+          <span>Por página</span>
+          <select [value]="pageSize()" (change)="setPageSize($event)">
+            <option value="10">10</option>
+            <option value="20">20</option>
+            <option value="50">50</option>
+          </select>
+        </label>
+
+        <button
+          class="clear-button"
+          type="button"
+          [disabled]="!hasActiveFilters()"
+          (click)="clearFilters()"
+        >
+          Limpar filtros
+        </button>
+      </div>
+
+      <div class="table-container">
+        @if (attendancesLoading() && !attendances()) {
+          <div class="empty-state">Carregando atendimentos...</div>
+        } @else if (attendances(); as pageData) {
+          @if (pageData.content.length > 0) {
+            <table>
+              <thead>
+                <tr>
+                  <th>Cliente</th>
+                  <th>Assunto</th>
+                  <th>Time</th>
+                  <th>Atendente</th>
+                  <th>Status</th>
+                  <th>Entrada</th>
+                  <th class="actions-column">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (attendance of pageData.content; track attendance.id) {
+                  <tr>
+                    <td>
+                      <strong>{{ attendance.customerName }}</strong>
+                      <small>#{{ attendance.id }}</small>
+                    </td>
+                    <td>{{ subjectLabel(attendance.subject) }}</td>
+                    <td>{{ attendance.team.name }}</td>
+                    <td>{{ attendance.agent?.name ?? 'Não atribuído' }}</td>
+                    <td>
+                      <span [class]="'status-badge status-' + attendance.status.toLowerCase()">
+                        {{ statusLabel(attendance.status) }}
+                      </span>
+                    </td>
+                    <td>{{ attendance.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+                    <td class="actions-column">
+                      @if (attendance.status === 'IN_PROGRESS') {
+                        <button
+                          class="table-action-button"
+                          type="button"
+                          (click)="askToComplete(attendance)"
+                        >
+                          Concluir
+                        </button>
+                      } @else {
+                        <span class="no-action">Sem ação</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <div class="empty-state">Nenhum atendimento encontrado com os filtros atuais.</div>
+          }
+        }
+      </div>
+
+      @if (attendances(); as pageData) {
+        <div class="pagination">
+          <button type="button" [disabled]="pageData.first" (click)="previousPage()">
+            Anterior
+          </button>
+          <span>Página {{ pageData.page + 1 }} de {{ pageData.totalPages || 1 }}</span>
+          <button type="button" [disabled]="pageData.last" (click)="nextPage()">Próxima</button>
+        </div>
+      }
+    </section>
+  </main>
+</div>
+
+@if (createDialogOpen()) {
+  <div class="modal-backdrop" (click)="closeCreateDialog()">
+    <section
+      class="modal-card"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-attendance-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">Novo atendimento</p>
+          <h2 id="create-attendance-title">Registrar solicitação do cliente</h2>
+        </div>
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="Fechar formulário"
+          [disabled]="createSubmitting()"
+          (click)="closeCreateDialog()"
+        >
+          ×
+        </button>
+      </div>
+
+      <p class="modal-description">
+        O assunto define automaticamente o time responsável. Se não houver capacidade, o atendimento
+        entra na fila.
+      </p>
+
+      <form [formGroup]="createForm" (ngSubmit)="submitCreateAttendance()">
+        <label class="form-field">
+          <span>Nome do cliente</span>
+          <input
+            type="text"
+            formControlName="customerName"
+            maxlength="150"
+            autocomplete="off"
+            placeholder="Exemplo: Maria Silva"
+          />
+          @if (
+            createForm.controls.customerName.touched &&
+            createForm.controls.customerName.hasError('required')
+          ) {
+            <small class="field-error">Informe o nome do cliente.</small>
+          }
+          @if (
+            createForm.controls.customerName.touched &&
+            !createForm.controls.customerName.hasError('required') &&
+            createForm.controls.customerName.hasError('pattern')
+          ) {
+            <small class="field-error">O nome não pode conter somente espaços.</small>
+          }
+          @if (createForm.controls.customerName.hasError('maxlength')) {
+            <small class="field-error">O nome deve ter no máximo 150 caracteres.</small>
+          }
+        </label>
+
+        <label class="form-field">
+          <span>Assunto</span>
+          <select formControlName="subject">
+            <option [ngValue]="null">Selecione um assunto</option>
+            @for (option of subjectOptions; track option.value) {
+              <option [ngValue]="option.value">{{ option.label }}</option>
+            }
+          </select>
+          @if (createForm.controls.subject.touched && createForm.controls.subject.invalid) {
+            <small class="field-error">Selecione o assunto do atendimento.</small>
+          }
+        </label>
+
+        <label class="form-field">
+          <span>Descrição</span>
+          <textarea
+            formControlName="description"
+            maxlength="3000"
+            rows="5"
+            placeholder="Descreva a solicitação apresentada pelo cliente"
+          ></textarea>
+          <small class="field-hint">
+            {{ createForm.controls.description.value.length }}/3000 caracteres
+          </small>
+          @if (createForm.controls.description.hasError('maxlength')) {
+            <small class="field-error">A descrição deve ter no máximo 3000 caracteres.</small>
+          }
+        </label>
+
+        @if (createError()) {
+          <div class="inline-error" role="alert">{{ createError() }}</div>
+        }
+
+        <div class="modal-actions">
+          <button
+            class="modal-secondary-button"
+            type="button"
+            [disabled]="createSubmitting()"
+            (click)="closeCreateDialog()"
+          >
+            Cancelar
+          </button>
+          <button class="modal-primary-button" type="submit" [disabled]="createSubmitting()">
+            {{ createSubmitting() ? 'Criando...' : 'Criar atendimento' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
+
+@if (agentsDialogOpen()) {
+  <div class="modal-backdrop" (click)="closeAgentsDialog()">
+    <section
+      class="modal-card agent-management-card"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="agent-management-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">Equipe de atendimento</p>
+          <h2 id="agent-management-title">Gerenciar atendentes</h2>
+        </div>
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="Fechar gerenciamento de atendentes"
+          [disabled]="agentSubmitting() || agentStatusSubmitting()"
+          (click)="closeAgentsDialog()"
+        >
+          ×
+        </button>
+      </div>
+
+      <p class="modal-description">
+        Cadastre atendentes e controle quem pode receber novas solicitações. Cada atendente ativo
+        possui capacidade para três atendimentos simultâneos.
+      </p>
+
+      @if (agentError()) {
+        <div class="inline-error" role="alert">{{ agentError() }}</div>
+      }
+
+      <div class="agent-management-grid">
+        <section class="agent-create-panel" aria-labelledby="new-agent-title">
+          <div class="management-section-heading">
+            <p class="eyebrow">Cadastro</p>
+            <h3 id="new-agent-title">Novo atendente</h3>
+          </div>
+
+          <form [formGroup]="createAgentForm" (ngSubmit)="submitCreateAgent()">
+            <label class="form-field">
+              <span>Nome do atendente</span>
+              <input
+                type="text"
+                formControlName="name"
+                maxlength="150"
+                autocomplete="off"
+                placeholder="Exemplo: João Silva"
+              />
+              @if (
+                createAgentForm.controls.name.touched &&
+                createAgentForm.controls.name.hasError('required')
+              ) {
+                <small class="field-error">Informe o nome do atendente.</small>
+              }
+              @if (
+                createAgentForm.controls.name.touched &&
+                !createAgentForm.controls.name.hasError('required') &&
+                createAgentForm.controls.name.hasError('pattern')
+              ) {
+                <small class="field-error">O nome não pode conter somente espaços.</small>
+              }
+              @if (createAgentForm.controls.name.hasError('maxlength')) {
+                <small class="field-error">O nome deve ter no máximo 150 caracteres.</small>
+              }
+            </label>
+
+            <label class="form-field">
+              <span>Time</span>
+              <select formControlName="teamCode">
+                <option [ngValue]="null">Selecione um time</option>
+                @for (team of availableTeams(); track team.id) {
+                  <option [ngValue]="team.code">{{ team.name }}</option>
+                }
+              </select>
+              @if (
+                createAgentForm.controls.teamCode.touched &&
+                createAgentForm.controls.teamCode.invalid
+              ) {
+                <small class="field-error">Selecione o time do atendente.</small>
+              }
+            </label>
+
+            <p class="form-note">
+              Se o time tiver atendimentos na fila, o novo atendente poderá recebê-los logo após o
+              cadastro.
+            </p>
+
+            <button
+              class="modal-primary-button agent-submit-button"
+              type="submit"
+              [disabled]="agentSubmitting() || agentsLoading()"
+            >
+              {{ agentSubmitting() ? 'Cadastrando...' : 'Cadastrar atendente' }}
+            </button>
+          </form>
+        </section>
+
+        <section class="agent-directory" aria-labelledby="agent-directory-title">
+          <div class="management-section-heading directory-heading">
+            <div>
+              <p class="eyebrow">Atendentes cadastrados</p>
+              <h3 id="agent-directory-title">Situação da equipe</h3>
+            </div>
+            <span>{{ managedAgents().length }} registro(s)</span>
+          </div>
+
+          @if (agentsLoading()) {
+            <div class="empty-state compact">Carregando atendentes...</div>
+          } @else {
+            <div class="managed-agent-list">
+              @for (agent of managedAgents(); track agent.id) {
+                <article class="managed-agent-row" [class.managed-agent-inactive]="!agent.active">
+                  <div class="avatar" aria-hidden="true">
+                    {{ agent.name.charAt(0).toUpperCase() }}
+                  </div>
+                  <div class="managed-agent-info">
+                    <div class="managed-agent-name">
+                      <strong>{{ agent.name }}</strong>
+                      <span
+                        class="agent-status-badge"
+                        [class.agent-status-inactive]="!agent.active"
+                      >
+                        {{ agent.active ? 'Ativo' : 'Inativo' }}
+                      </span>
+                    </div>
+                    <small>{{ agent.team.name }}</small>
+                  </div>
+                  <div class="managed-agent-load">
+                    <strong>{{ agentLoadFor(agent.id)?.activeAttendances ?? 0 }}/3</strong>
+                    <small>em atendimento</small>
+                  </div>
+                  <button
+                    class="status-action-button"
+                    [class.activate-action]="!agent.active"
+                    type="button"
+                    [disabled]="agentStatusSubmitting()"
+                    (click)="askToChangeAgentStatus(agent)"
+                  >
+                    {{ agent.active ? 'Desativar' : 'Ativar' }}
+                  </button>
+                </article>
+              } @empty {
+                <div class="empty-state compact">Nenhum atendente cadastrado.</div>
+              }
+            </div>
+          }
+        </section>
+      </div>
+    </section>
+  </div>
+}
+
+@if (agentStatusCandidate(); as change) {
+  <div class="modal-backdrop confirmation-layer" (click)="cancelAgentStatusChange()">
+    <section
+      class="modal-card confirmation-card"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="agent-status-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">Confirmar alteração</p>
+          <h2 id="agent-status-title">
+            {{ change.targetActive ? 'Ativar' : 'Desativar' }} {{ change.agent.name }}?
+          </h2>
+        </div>
+      </div>
+
+      @if (change.targetActive) {
+        <p class="modal-description">
+          O atendente voltará a receber novas solicitações do {{ change.agent.team.name }}. Caso
+          existam atendimentos na fila, a distribuição poderá ocorrer imediatamente.
+        </p>
+      } @else {
+        <p class="modal-description">
+          O atendente deixará de receber novas solicitações. Os atendimentos já vinculados não serão
+          transferidos automaticamente.
+        </p>
+        @if (change.activeAttendances > 0) {
+          <div class="capacity-warning" role="note">
+            Este atendente possui {{ change.activeAttendances }} atendimento(s) em andamento. A
+            capacidade disponível do time será reduzida assim que ele for desativado.
+          </div>
+        }
+      }
+
+      <dl class="confirmation-details">
+        <div>
+          <dt>Time</dt>
+          <dd>{{ change.agent.team.name }}</dd>
+        </div>
+        <div>
+          <dt>Carga atual</dt>
+          <dd>{{ change.activeAttendances }}/3 atendimentos</dd>
+        </div>
+        <div>
+          <dt>Novo status</dt>
+          <dd>{{ change.targetActive ? 'Ativo' : 'Inativo' }}</dd>
+        </div>
+      </dl>
+
+      <div class="modal-actions">
+        <button
+          class="modal-secondary-button"
+          type="button"
+          [disabled]="agentStatusSubmitting()"
+          (click)="cancelAgentStatusChange()"
+        >
+          Voltar
+        </button>
+        <button
+          class="modal-primary-button"
+          [class.danger-confirm-button]="!change.targetActive"
+          type="button"
+          [disabled]="agentStatusSubmitting()"
+          (click)="confirmAgentStatusChange()"
+        >
+          @if (agentStatusSubmitting()) {
+            Salvando...
+          } @else {
+            Confirmar {{ change.targetActive ? 'ativação' : 'desativação' }}
+          }
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (completionCandidate(); as attendance) {
+  <div class="modal-backdrop" (click)="cancelCompletion()">
+    <section
+      class="modal-card confirmation-card"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="complete-attendance-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">Confirmar conclusão</p>
+          <h2 id="complete-attendance-title">Concluir atendimento #{{ attendance.id }}?</h2>
+        </div>
+      </div>
+
+      <p class="modal-description">
+        O atendimento de <strong>{{ attendance.customerName }}</strong> será marcado como concluído.
+        Se houver alguém aguardando no mesmo time, a próxima pessoa da fila será distribuída
+        automaticamente.
+      </p>
+
+      <dl class="confirmation-details">
+        <div>
+          <dt>Assunto</dt>
+          <dd>{{ subjectLabel(attendance.subject) }}</dd>
+        </div>
+        <div>
+          <dt>Time</dt>
+          <dd>{{ attendance.team.name }}</dd>
+        </div>
+        <div>
+          <dt>Atendente</dt>
+          <dd>{{ attendance.agent?.name ?? 'Não atribuído' }}</dd>
+        </div>
+      </dl>
+
+      @if (completionError()) {
+        <div class="inline-error" role="alert">{{ completionError() }}</div>
+      }
+
+      <div class="modal-actions">
+        <button
+          class="modal-secondary-button"
+          type="button"
+          [disabled]="completionSubmitting()"
+          (click)="cancelCompletion()"
+        >
+          Voltar
+        </button>
+        <button
+          class="modal-primary-button"
+          type="button"
+          [disabled]="completionSubmitting()"
+          (click)="confirmCompletion()"
+        >
+          {{ completionSubmitting() ? 'Concluindo...' : 'Confirmar conclusão' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}

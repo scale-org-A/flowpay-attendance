@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: flowpay-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-flowpay}
+      POSTGRES_USER: ${POSTGRES_USER:-flowpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flowpay}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - flowpay_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-flowpay} -d ${POSTGRES_DB:-flowpay}
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - flowpay-network
+
+  backend:
+    build:
+      context: ./backend/flowpay-atendimento-api
+      dockerfile: Dockerfile
+    container_name: flowpay-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-flowpay}
+      DATABASE_USERNAME: ${POSTGRES_USER:-flowpay}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-flowpay}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4200}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl --fail --silent http://localhost:8080/actuator/health | grep -q '"status":"UP"'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - flowpay-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: flowpay-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-4200}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - flowpay-network
+
+volumes:
+  flowpay_postgres_data:
+
+networks:
+  flowpay-network:
+    driver: bridge

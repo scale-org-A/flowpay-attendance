@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: flowpay-atendimento-api
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/flowpay}
+    username: ${DATABASE_USERNAME:flowpay}
+    password: ${DATABASE_PASSWORD:flowpay}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 8080
+  forward-headers-strategy: framework
+  error:
+    include-binding-errors: never
+    include-exception: false
+    include-message: never
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+flowpay:
+  cors:
+    frontend-origin: ${FRONTEND_ORIGIN:http://localhost:4200}
